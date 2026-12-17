@@ -1,45 +1,45 @@
-# ۸. تنظیمات مرکزی و متغیرهای محیطی
+# 8. Central configuration and environment variables
 
-کد مرجع: `config/security.php` و `config/app.php`. مقادیر زیر مقادیر پیش‌فرض نمونه هستند؛ در پروژهٔ جدید متناسب با ترافیک و ریسک خود تنظیم کنید.
+Reference code: `config/security.php` and `config/app.php`. The values below are sample defaults; tune them to your traffic and risk in a new project.
 
 ## `config/security.php`
 
-| کلید | پیش‌فرض | معنا |
+| Key | Default | Meaning |
 |---|---|---|
-| `app_key` | `getenv('APP_KEY') ?: ''` | کلید ۳۲ بایتی base64 برای AES-256-GCM؛ اگر خالی باشد از `storage/private/app.key` ساخته/خوانده می‌شود |
-| `session.name` | `app_session` | نام کوکی نشست (در پروژهٔ جدید نام بومی خودتان) |
-| `session.secure` | `false` | در تولید پشت HTTPS `true`؛ کد خودش HTTPS را هم تشخیص می‌دهد |
-| `session.lifetime_minutes` | `120` | انقضای بی‌کاری |
-| `session.rotation_minutes` | `SESSION_ROTATION_MINUTES` یا `15` | فاصلهٔ چرخش شناسهٔ نشست؛ ۰ فقط برای تست |
-| `session.rotation_grace_seconds` | `SESSION_ROTATION_GRACE_SECONDS` یا `5` | چند ثانیه رکورد قبلی بعد از چرخش معتبر بماند |
-| `trusted_proxies` | `TRUSTED_PROXIES` یا `127.0.0.1,::1` | لیست IP/CIDR پروکسی‌های مورد اعتماد برای خواندن X-Forwarded-For / X-Real-IP |
-| `guard.enabled` | `SECURITY_GUARD` یا `1` | `0` = خاموش‌کردن گارد |
-| `guard.window_seconds` | `60` | پنجرهٔ شمارش سیل |
-| `guard.max_requests` | `240` | حداکثر درخواست ناشناس در پنجره |
-| `guard.scan_window_minutes` | `10` | پنجرهٔ شمارش probe |
-| `guard.max_scan_hits` | `4` | تعداد probe تا بلاک |
-| `guard.flood_block_minutes` | `60` | مدت بلاک سیل |
-| `guard.scan_block_minutes` | `240` | مدت بلاک probe |
-| `guard.scanner_block_minutes` | `1440` | مدت بلاک اسکنر/محدودهٔ مسدود |
-| `guard.blocked_cidrs` | `SECURITY_GUARD_BLOCKED_CIDRS` | لیست IP/CIDR برای رد فوری |
-| `guard.scanner_agents` | آرایهٔ ثابت | UAهایی که فوراً ۴۰۳ می‌گیرند |
-| `guard.automation_agents` | آرایهٔ ثابت | UA کتابخانه‌های HTTP که فقط probe حساب می‌شوند |
-| `guard.path_patterns` | آرایهٔ regex | مسیرهای probe |
-| `guard.query_patterns` | آرایهٔ رشته | الگوهای تزریق در query/URI |
-| `login.max_attempts` | `5` | تلاش ناموفق هر حساب تا قفل |
-| `login.ip_max_attempts` | `50` | تلاش ناموفق هر IP (محافظ spread، عمداً بالا) |
-| `login.lockout_minutes` | `15` | مدت قفل ورود |
-| `throttle.otp_per_hour` | `5` | (کلید تنظیمات؛ سیاست واقعی OTP در `OtpService` با ۲۴ ساعت است) |
-| `throttle.tracking_per_hour` | `30` | (کلید تنظیمات؛ throttle واقعی مسیر `/tracking` با middleware `throttle:60,10` است) |
-| `throttle.register_per_hour` | `10` | (کلید تنظیمات؛ throttle واقعی مسیر ثبت‌نام `throttle:10,60` است) |
-| `headers.x_frame_options` | `SAMEORIGIN` | در کد فعلی `Application` مقدار ثابت می‌فرستد |
-| `headers.referrer_policy` | `strict-origin-when-cross-origin` | در کد فعلی `Application` مقدار ثابت می‌فرستد |
-| `headers.hsts_max_age` | `HSTS_MAX_AGE` یا `31536000` | ۰ = خاموش؛ فقط روی HTTPS فرستاده می‌شود |
-| `headers.hsts_include_subdomains` | `true` | افزودن `; includeSubDomains` |
+| `app_key` | `getenv('APP_KEY') ?: ''` | 32-byte base64 key for AES-256-GCM; if empty, it is generated/read from `storage/private/app.key` |
+| `session.name` | `app_session` | Session cookie name (use your own name in a new project) |
+| `session.secure` | `false` | `true` in production behind HTTPS; the code also detects HTTPS itself |
+| `session.lifetime_minutes` | `120` | Idle expiry |
+| `session.rotation_minutes` | `SESSION_ROTATION_MINUTES` or `15` | Session ID rotation interval; 0 is for testing only |
+| `session.rotation_grace_seconds` | `SESSION_ROTATION_GRACE_SECONDS` or `5` | How many seconds the previous record stays valid after rotation |
+| `trusted_proxies` | `TRUSTED_PROXIES` or `127.0.0.1,::1` | List of trusted proxy IPs/CIDRs for reading X-Forwarded-For / X-Real-IP |
+| `guard.enabled` | `SECURITY_GUARD` or `1` | `0` disables the guard |
+| `guard.window_seconds` | `60` | Flood counting window |
+| `guard.max_requests` | `240` | Max anonymous requests per window |
+| `guard.scan_window_minutes` | `10` | Probe counting window |
+| `guard.max_scan_hits` | `4` | Number of probes before blocking |
+| `guard.flood_block_minutes` | `60` | Flood block duration |
+| `guard.scan_block_minutes` | `240` | Probe block duration |
+| `guard.scanner_block_minutes` | `1440` | Scanner/blocked-range block duration |
+| `guard.blocked_cidrs` | `SECURITY_GUARD_BLOCKED_CIDRS` | List of IPs/CIDRs to reject immediately |
+| `guard.scanner_agents` | fixed array | User-Agents that immediately get 403 |
+| `guard.automation_agents` | fixed array | HTTP library User-Agents that only count as a probe |
+| `guard.path_patterns` | array of regex | Probe paths |
+| `guard.query_patterns` | array of strings | Injection patterns in the query/URI |
+| `login.max_attempts` | `5` | Failed attempts per account before lockout |
+| `login.ip_max_attempts` | `50` | Failed attempts per IP (spread guard, deliberately high) |
+| `login.lockout_minutes` | `15` | Login lockout duration |
+| `throttle.otp_per_hour` | `5` | (Config key; the real OTP policy in `OtpService` uses a 24-hour window) |
+| `throttle.tracking_per_hour` | `30` | (Config key; the real throttle on `/tracking` is the `throttle:60,10` middleware) |
+| `throttle.register_per_hour` | `10` | (Config key; the real registration throttle is `throttle:10,60`) |
+| `headers.x_frame_options` | `SAMEORIGIN` | `Application` currently sends a hardcoded value |
+| `headers.referrer_policy` | `strict-origin-when-cross-origin` | `Application` currently sends a hardcoded value |
+| `headers.hsts_max_age` | `HSTS_MAX_AGE` or `31536000` | 0 disables it; sent only over HTTPS |
+| `headers.hsts_include_subdomains` | `true` | Append `; includeSubDomains` |
 
-> نکته: بعضی کلیدهای `throttle` و `headers` در config هستند ولی مسیرها/کد فعلی مقادیر خودشان را دارند. در پروژهٔ جدید یا کد را به خواندن از config وصل کنید یا کلیدهای بی‌استفاده را حذف کنید تا گمراه‌کننده نباشند.
+> Note: some `throttle` and `headers` keys exist in config, but the routes/current code use their own values. In a new project, either wire the code to read from config, or remove unused keys so they are not misleading.
 
-## متغیرهای محیطی (نمونه، بدون مقدار واقعی)
+## Environment variables (samples, no real values)
 
 ```
 APP_ENV=production
@@ -64,14 +64,14 @@ GOOGLE_SITE_VERIFICATION=
 GOOGLE_ANALYTICS_ID=
 ```
 
-- در کد نمونه `config/database.local.php` و `config/sms.local.php` جایگزین متغیرهای محیطی هم می‌شوند (`array_merge`/`array_replace_recursive`).
-- `.env`, `config/*.local.php`, `storage/private/app.key`, `storage/private/installed.lock`, `storage/logs/*.log`, `storage/uploads/*`, `storage/cache/*`, `storage/private/documents/*`, `storage/private/videos/*`, `vendor/`, `.tools/`, `node_modules/`, `.dev.vars` در `.gitignore` هستند.
+- In the sample code, `config/database.local.php` and `config/sms.local.php` also override environment variables (`array_merge`/`array_replace_recursive`).
+- `.env`, `config/*.local.php`, `storage/private/app.key`, `storage/private/installed.lock`, `storage/logs/*.log`, `storage/uploads/*`, `storage/cache/*`, `storage/private/documents/*`, `storage/private/videos/*`, `vendor/`, `.tools/`, `node_modules/`, `.dev.vars` are in `.gitignore`.
 
-## `config/app.php` — بخش امنیتی مرتبط
+## `config/app.php` — related security section
 
-- `debug`: از `APP_DEBUG` (پیش‌فرض false).
-- `tracking_pattern`: `/^TRK-\d{4}-\d{4,8}$/` (الگوی نمونه برای کد پیگیری، اعتبارسنجی قبل از query).
-- `upload`: `max_document_mb = 5`, `max_video_mb = 60`, MIMEهای سفیدلیست (بالا)، `file_types` سفیدلیست نوع فایل.
+- `debug`: from `APP_DEBUG` (default false).
+- `tracking_pattern`: `/^TRK-\d{4}-\d{4,8}$/` (sample pattern for the tracking code, validated before querying).
+- `upload`: `max_document_mb = 5`, `max_video_mb = 60`, allowlisted MIMEs (above), `file_types` file type allowlist.
 - `otp`: `length = 6`, `ttl_minutes = 3`, `max_attempts = 5`, `resend_seconds = 120`, `dev_show_code = false`.
 - `video_session`: `ttl_minutes = 20`, `max_upload_mb = 60`.
-- `sms`: رازها از `sms.local.php`/محیط؛ `base_url` و `endpoint` سرویس پیامک (نمونه است؛ مقدار واقعی را در اسکیل/مخزن عمومی نگذارید).
+- `sms`: secrets from `sms.local.php`/environment; `base_url` and `endpoint` of the SMS service (samples; never put real values in the skill/public repository).
