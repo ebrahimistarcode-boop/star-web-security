@@ -1,11 +1,11 @@
-# ۳. تشخیص IP واقعی پشت پروکسی (با پشتیبانی CIDR)
+# 3. Real client IP detection behind a proxy (with CIDR support)
 
-کد مرجع: `core/Request.php` → `ip()` و `isTrustedProxy()`.
-تنظیم: `config/security.php` → `trusted_proxies` (از `TRUSTED_PROXIES`، پیش‌فرض `127.0.0.1,::1`).
+Reference code: `core/Request.php` → `ip()` and `isTrustedProxy()`.
+Config: `config/security.php` → `trusted_proxies` (from `TRUSTED_PROXIES`, default `127.0.0.1,::1`).
 
-## قاعده
+## The rule
 
-هدرهای `X-Forwarded-For` و `X-Real-IP` **فقط وقتی** خوانده می‌شوند که `REMOTE_ADDR` (همسایهٔ مستقیم اتصال) در لیست پروکسی‌های مورد اعتماد باشد. در غیر این صورت کلاینت می‌تواند با فرستادن هدر جعلی، IP خود را عوض کند و throttle/گارد را دور بزند یا دیگری را بلاک کند.
+The `X-Forwarded-For` and `X-Real-IP` headers are read **only when** `REMOTE_ADDR` (the direct connection neighbor) is in the trusted proxies list. Otherwise a client can send a forged header, change its IP, bypass the throttle/guard, or get someone else blocked.
 
 ```php
 public function ip(): string
@@ -35,31 +35,31 @@ public function ip(): string
 }
 ```
 
-## چرا از راست به چپ
+## Why right to left
 
-هر پروکسی اتصال قبلی را به `X-Forwarded-For` اضافه می‌کند: `client, proxy1, proxy2`. اگر از چپ بخوانید، مهاجم می‌تواند ابتدای لیست را جعل کند. از راست شروع می‌کنیم، پروکسی‌های خودی را رد می‌کنیم و اولین IP غیرقابل‌اعتماد معتبر همان کلاینت واقعی است. اگر زنجیره ساختار خراب داشت (`filter_var` رد شد) بقیه را قبول نمی‌کنیم و به `REMOTE_ADDR` برمی‌گردیم.
+Each proxy appends the previous connection to `X-Forwarded-For`: `client, proxy1, proxy2`. If you read from the left, an attacker can forge the beginning of the list. We start from the right, skip our own proxies, and the first valid untrusted IP is the real client. If the chain is malformed (`filter_var` fails), we do not trust the rest and fall back to `REMOTE_ADDR`.
 
-## پشتیبانی CIDR
+## CIDR support
 
-`isTrustedProxy()` هم IP ساده و هم محدوده (`10.0.0.0/8`, `172.16.0.0/12`, `fc00::/7`) را قبول می‌کند:
+`isTrustedProxy()` accepts both a plain IP and a range (`10.0.0.0/8`, `172.16.0.0/12`, `fc00::/7`):
 
-- با `inet_pton` هم IPv4 و هم IPv6.
-- طول بایت‌ها باید یکی باشد (IPv4 با IPv6 مقایسه نشود).
-- بیت‌ها با ماسک روی بایت مرزی بررسی می‌شوند (`$mask = (0xFF << (8 - $remainder)) & 0xFF`).
+- Uses `inet_pton` for both IPv4 and IPv6.
+- Byte lengths must match (do not compare IPv4 with IPv6).
+- Boundary bits are checked with a mask on the edge byte (`$mask = (0xFF << (8 - $remainder)) & 0xFF`).
 
-## پیکربندی درست
+## Correct configuration
 
-- اگر Cloudflare یا پروکسی/CDN دارید: بازه‌های CIDR اعلام‌شدهٔ همان سرویس را در `TRUSTED_PROXIES` بگذارید. **هرگز** `*` یا همهٔ IPها را مورد اعتماد نکنید.
-- اگر سرور مستقیم به اینترنت است: پیش‌فرض loopback را نگه دارید یا خالی بگذارید.
-- در `.env` یا تنظیم وب‌سرور: `TRUSTED_PROXIES="173.245.48.0/20,...,127.0.0.1,::1"` (مقدار نمونه؛ بازه‌ها را از مستندات سرویس خود بردارید).
+- If you use Cloudflare or a proxy/CDN: put that service's published CIDR ranges in `TRUSTED_PROXIES`. **Never** trust `*` or all IPs.
+- If the server connects directly to the internet: keep the loopback default or leave it empty.
+- In `.env` or the web server config: `TRUSTED_PROXIES="173.245.48.0/20,...,127.0.0.1,::1"` (sample value; take the ranges from your service's documentation).
 
-## جاهایی که در کد نمونه هنوز `REMOTE_ADDR` مستقیم است (برای بازبینی در پروژهٔ جدید)
+## Places in the sample code that still use `REMOTE_ADDR` directly (review these in a new project)
 
-این موارد از `$request->ip()` استفاده نمی‌کنند و پشت پروکسی ممکن است IP پروکسی را ثبت کنند یا fingerprint نشست را اشتباه کنند:
+These cases do not use `$request->ip()`, so behind a proxy they may log the proxy IP or break the session fingerprint:
 
-- `core/Session.php::fingerprint()`: `hash('sha256', HTTP_USER_AGENT . '|' . REMOTE_ADDR)`. پشت CDN با IP متغیر پروکسی می‌تواند نشست را بی‌دلیل باطل کند؛ اگر پشت CDN هستید به IP واقعی یا فقط UA تغییر دهید.
-- `core/Auth.php::login()`: `last_login_ip` و `user_sessions.ip_address` از `REMOTE_ADDR`.
-- `app/Services/FileStorageService.php::logAccess()`، `app/Services/OtpService.php::issue()`، `core/Log.php` و سرویس ضبط ویدیو هم `REMOTE_ADDR` مستقیم دارند.
-- `core/Csrf.php` بررسی Origin با `HTTP_HOST` انجام می‌شود، نه IP.
+- `core/Session.php::fingerprint()`: `hash('sha256', HTTP_USER_AGENT . '|' . REMOTE_ADDR)`. Behind a CDN with changing proxy IPs this can invalidate sessions for no reason; if you are behind a CDN, switch to the real IP or to UA only.
+- `core/Auth.php::login()`: `last_login_ip` and `user_sessions.ip_address` come from `REMOTE_ADDR`.
+- `app/Services/FileStorageService.php::logAccess()`, `app/Services/OtpService.php::issue()`, `core/Log.php`, and the video recording service also use `REMOTE_ADDR` directly.
+- `core/Csrf.php` does the Origin check against `HTTP_HOST`, not IP.
 
-در پروژهٔ جدید همان ابتدا `Request::ip()` را تنها منبع IP کنید و این موارد را با آن جایگزین کنید (یا آگاهانه بپذیرید).
+In a new project, make `Request::ip()` the single source of IP from the start and replace these cases with it (or accept them knowingly).

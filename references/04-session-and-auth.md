@@ -1,10 +1,10 @@
-# ۴. نشست، ورود، چرخش شناسه و احراز هویت
+# 4. Sessions, login, ID rotation, and authentication
 
-کد مرجع: `core/Session.php`، `core/Auth.php`، `core/Router.php` (میان‌افزارهای `auth`, `guest`, `role`, `permission`, `password.changed`, `verified`)، `app/Controllers/AuthController.php`.
+Reference code: `core/Session.php`, `core/Auth.php`, `core/Router.php` (the `auth`, `guest`, `role`, `permission`, `password.changed`, and `verified` middleware), `app/Controllers/AuthController.php`.
 
-## نشست امن (`core/Session.php`)
+## Secure session (`core/Session.php`)
 
-### تنظیمات شروع نشست
+### Session start settings
 
 ```php
 $secure = (bool) ($config['secure'] ?? false)
@@ -12,7 +12,7 @@ $secure = (bool) ($config['secure'] ?? false)
 
 session_name((string) ($config['name'] ?? 'app_session'));
 session_set_cookie_params([
-    'lifetime' => $lifetime,       // 0 یا 30 روز با "مرا به خاطر بسپار"
+    'lifetime' => $lifetime,       // 0, or 30 days with "remember me"
     'path' => '/',
     'domain' => '',
     'secure' => $secure,
@@ -20,31 +20,31 @@ session_set_cookie_params([
     'samesite' => 'Lax',
 ]);
 
-ini_set('session.use_strict_mode', '1');    // شناسهٔ ناشناخته را رد می‌کند (جلوگیری از fixation)
-ini_set('session.use_only_cookies', '1');   // شناسه در URL نه
+ini_set('session.use_strict_mode', '1');    // rejects unknown IDs (prevents fixation)
+ini_set('session.use_only_cookies', '1');   // no ID in the URL
 ini_set('session.cookie_httponly', '1');
 ini_set('session.gc_maxlifetime', (string) $gcLifetime);
 session_start();
 ```
 
-- `security.session.name` (پیش‌فرض `app_session`)، `lifetime_minutes = 120`، `secure` را در تولید پشت HTTPS حتماً true کنید (یا از تشخیص HTTPS استفاده می‌شود).
-- `remember`/`remembered`: کوکی `app_remember=1` فقط ترجیح را نگه می‌دارد و راز نیست؛ عمر نشست را ۳۰ روز می‌کند.
-- **fingerprint**: `sha256(UA | REMOTE_ADDR)` در `_fingerprint`؛ اگر عوض شود نشست نابود و نشست تازه بدون ورود ساخته می‌شود. (محدودیت پشت پروکسی در فایل ۳ آمده است.)
+- `security.session.name` (default `app_session`), `lifetime_minutes = 120`; in production behind HTTPS make `secure` true for sure (or rely on HTTPS detection).
+- `remember`/`remembered`: the `app_remember=1` cookie only keeps the preference and is not a secret; it extends the session lifetime to 30 days.
+- **Fingerprint**: `sha256(UA | REMOTE_ADDR)` in `_fingerprint`; if it changes, the session is destroyed and a fresh unauthenticated session is created. (The proxy limitation is covered in file 3.)
 
-### چرخش شناسهٔ نشست — باگ و راه‌حل
+### Session ID rotation — bug and fix
 
-- `regenerate()` برای **ورود** است: `session_regenerate_id(true)`؛ رکورد قبلی فوراً حذف می‌شود (جلوگیری از session fixation). در `Auth::login()` صدا زده می‌شود.
-- `enforceTimeout()` در `Auth::touchActivity()` (روی مسیرهای `auth`) اجرا می‌شود:
-  - انقضای بی‌کاری ۱۲۰ دقیقه (مگر remember).
-  - `rotation_minutes` (پیش‌فرض ۱۵) → `rotate()`.
-- `rotate()` با `session_regenerate_id(false)` شناسه را عوض می‌کند **ولی رکورد قبلی را نگه می‌دارد** و آن را در `_retired` با مهلت `rotation_grace_seconds` (پیش‌فرض ۵ ثانیه) ثبت می‌کند. فایل رکورد قبلی هم `touch` می‌شود تا GC خود PHP آن را بعد از مهلت جمع کند؛ درخواست بعدی `purgeRetired()` فایل منقضی را حذف می‌کند (حداکثر ۱۰ رکورد آخر).
+- `regenerate()` is for **login**: `session_regenerate_id(true)`; the old record is deleted immediately (prevents session fixation). It is called in `Auth::login()`.
+- `enforceTimeout()` runs in `Auth::touchActivity()` (on `auth` routes):
+  - 120-minute idle expiry (unless remember).
+  - `rotation_minutes` (default 15) → `rotate()`.
+- `rotate()` uses `session_regenerate_id(false)`, which changes the ID **but keeps the old record**, and stores it in `_retired` with a `rotation_grace_seconds` deadline (default 5 seconds). The old record's file is also `touch`ed so PHP's GC collects it after the deadline; the next request's `purgeRetired()` deletes expired files (at most the last 10 records).
 
-**چه اتفاقی افتاده بود (مهم)**: قبلاً چرخش با `session_regenerate_id(true)` بود و رکورد قدیمی فوراً حذف می‌شد. صفحه‌ها و پولینگ چت/تماس به‌صورت موازی درخواست می‌فرستند؛ درخواست‌هایی که هنوز شناسهٔ قدیمی را داشتند با رکورد حذف‌شده به نشست خالی می‌رسیدند و `use_strict_mode` کوکی خالی تازه می‌داد که کوکی معتبر را بازنویسی می‌کرد → کاربر دقیقهٔ ۱۵ از حساب بیرون می‌افتاد. راه‌حل: grace period کوتاه (۵ ثانیه) به جای حذف فوری یا نگه‌داشتن ۱۲۰ دقیقه‌ای.
+**What went wrong (important)**: rotation used to call `session_regenerate_id(true)`, which deleted the old record immediately. Pages and chat/call polling fire requests in parallel; requests still carrying the old ID hit a deleted record and landed on an empty session, and `use_strict_mode` issued a fresh empty cookie that overwrote the valid one → users were logged out at the 15-minute mark. The fix: a short grace period (5 seconds) instead of deleting immediately or keeping the record for 120 minutes.
 
 ```php
 private static function rotate(): void
 {
-    self::put('_rotated_at', time());     // قبل از چرخش تا درخواست همزمان دوباره نچرخاند
+    self::put('_rotated_at', time());     // before rotating so a concurrent request doesn't rotate again
     $previousId = session_id();
 
     if (!session_regenerate_id(false)) {
@@ -52,34 +52,34 @@ private static function rotate(): void
     }
 
     self::put('_rotated_at', time());
-    self::retire($previousId);            // ثبت شناسهٔ قبلی با مهلت ۵ ثانیه
+    self::retire($previousId);            // store the previous ID with a 5-second deadline
 }
 ```
 
-`rotation_minutes = 0` فقط برای تست است (چرخش هر درخواست).
+`rotation_minutes = 0` is for testing only (rotates on every request).
 
-## احراز هویت (`core/Auth.php`)
+## Authentication (`core/Auth.php`)
 
-- `attempt()`: کاربر با نام کاربری یا شمارهٔ موبایل `^09\d{9}$` (الگوی نمونه)؛ `password_verify`؛ `password_needs_rehash` و به‌روزرسانی هش؛ حساب غیرفعال/مسدود رد می‌شود (به‌جز ثبت‌نام تأییدنشده که مسیر ارسال کد تازه دارد).
+- `attempt()`: user by username or mobile number `^09\d{9}$` (sample pattern); `password_verify`; `password_needs_rehash` and hash update; disabled/blocked accounts are rejected (except unverified registration, which has a path to resend a fresh code).
 - `login()`:
-  - `Session::regenerate()` (حذف رکورد قبلی)
+  - `Session::regenerate()` (deletes the old record)
   - `auth_user_id`, `_last_activity`, `_rotated_at`
-  - توکن تک‌نشستی: `bin2hex(random_bytes(32))` در نشست و `hash('sha256', $token)` در ستون `users.session_token`. در `user()` هر درخواست مقایسه با `hash_equals`؛ اگر توکن نشست با DB نخواند، کاربر خارج می‌شود. «خروج از همهٔ دستگاه‌ها» با عوض‌کردن این توکن انجام می‌شود.
-  - ثبت `user_sessions` و `user_activities`.
-- `logout()`: ثبت رویداد، `Session::destroy()` (پاک‌کردن `$_SESSION`، حذف کوکی با پارامترهای امن، `session_destroy`).
-- `mustChangePassword()` + میان‌افزار `password.changed`: اگر `users.must_change_password = 1` باشد همهٔ مسیرها به `/password/change` هدایت می‌شوند (به‌جز خود تغییر رمز و خروج).
+  - Single-session token: `bin2hex(random_bytes(32))` in the session and `hash('sha256', $token)` in the `users.session_token` column. `user()` compares it on every request with `hash_equals`; if the session token does not match the DB, the user is logged out. "Log out of all devices" works by changing this token.
+  - Records `user_sessions` and `user_activities`.
+- `logout()`: records the event, `Session::destroy()` (clears `$_SESSION`, deletes the cookie with secure params, `session_destroy`).
+- `mustChangePassword()` + `password.changed` middleware: if `users.must_change_password = 1`, all routes redirect to `/password/change` (except the password change itself and logout).
 - `verified` middleware: `is_active === 1`.
-- نقش و مجوز: `role` و `permission` middleware روی گروه‌های `/admin`, `/operator`, `/dashboard`؛ `Auth::can()` با `role_user` و `permission_role`؛ `super_admin` همه‌کاره.
-- **در `Auth::user()`** اگر کاربر حذف/غیرفعال شده باشد شناسهٔ نشست از session پاک می‌شود.
+- Roles and permissions: `role` and `permission` middleware on the `/admin`, `/operator`, `/dashboard` groups; `Auth::can()` with `role_user` and `permission_role`; `super_admin` can do everything.
+- **In `Auth::user()`**, if the user has been deleted or disabled, the session's user ID is cleared.
 
-## ورود با کد پیامکی و بازیابی رمز
+## Login by SMS code and password reset
 
-- کد یک‌بارمصرف با هش ذخیره می‌شود، بعد از ۵ تلاش یا انقضا باطل است (جزئیات در `OtpService` و فایل ۲).
-- مسیرهای `verify-otp` و `reset-password` با throttle محافظت شده‌اند؛ `guest` middleware جلوی ورود کاربر لاگین‌شده به صفحات ورود/ثبت‌نام را می‌گیرد.
-- شناسهٔ کاربر در حال ثبت‌نام/بازیابی در session (`pending_user_id`, `reset_user_id`) و پس از پایان پاک می‌شود.
+- The one-time code is stored hashed, becomes invalid after 5 attempts or on expiry (details in `OtpService` and file 2).
+- The `verify-otp` and `reset-password` routes are protected by throttle; `guest` middleware keeps signed-in users out of login/registration pages.
+- The user ID during registration/reset is kept in the session (`pending_user_id`, `reset_user_id`) and cleared when done.
 
-## کنترلر ورود
+## Login controller
 
-- پاسخ قفل ورود `HttpException(429)` و ثبت `Log::security('auth.lockout')` با شناسهٔ ماسک‌دار.
-- `sanitizeOld()` در `Application.php` هنگام خطای اعتبارسنجی `password`, `password_confirmation`, `_token`, `otp` را از ورودی قدیمی بازگردانده‌شده حذف می‌کند.
-- خطای 419 توکن CSRF نشست را پاک می‌کند تا صفحهٔ بعدی توکن تازه بگیرد.
+- Login lockout responds with `HttpException(429)` and logs `Log::security('auth.lockout')` with the masked identifier.
+- `sanitizeOld()` in `Application.php` removes `password`, `password_confirmation`, `_token`, and `otp` from old input restored on validation errors.
+- A 419 CSRF error clears the session CSRF token so the next page gets a fresh token.

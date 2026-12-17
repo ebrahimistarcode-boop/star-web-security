@@ -1,24 +1,24 @@
-# ۵. `.htaccess`، فایل‌های حساس، noindex، robots، تونل/API و nmap
+# 5. `.htaccess`, sensitive files, noindex, robots, tunnel/API, and nmap
 
-## `.htaccess` ریشه
+## Root `.htaccess`
 
-مسیر: `.htaccess` (ریشهٔ پروژه). پروژه می‌تواند در ریشهٔ وب‌روت یا یک زیرپوشه (مثل `/app/`) کار کند و همه‌چیز را به `public/index.php` می‌فرستد.
+Path: `.htaccess` (project root). The project can run at the web root or in a subfolder (such as `/app/`) and sends everything to `public/index.php`.
 
 ```apache
 <IfModule mod_rewrite.c>
     RewriteEngine On
 
-    # TRACE فقط برای Cross-Site Tracing است؛ این برنامه هیچ نیازی ندارد.
+    # TRACE is only useful for Cross-Site Tracing; this app never needs it.
     RewriteCond %{REQUEST_METHOD} ^TRACE$
     RewriteRule .* - [F,L]
 
-    # هرگز داخل برنامه را لو نده.
+    # Never expose the internals of the app.
     RewriteRule ^(app|core|config|routes|resources|storage|database|bootstrap|vendor)(/|$) - [F,L]
 
-    # فایل‌های public مستقیم سرو شوند.
+    # Serve public files directly.
     RewriteRule ^public/ - [L]
 
-    # بقیه به فرانت‌کنترلر.
+    # Everything else goes to the front controller.
     RewriteRule ^$ public/index.php [L]
     RewriteRule ^(.*)$ public/$1 [L]
 </IfModule>
@@ -42,9 +42,9 @@ DirectoryIndex public/index.php
 Options -Indexes
 ```
 
-- اگر `mod_rewrite` نباشد، `/public/index.php` مستقیم در دسترس است (در توضیح کد آمده).
-- `FilesMatch` پسوندهای `json`، `md`، `dist` و ... را هم می‌بندد (فایل‌های مستندات و بیلد نباید لو بروند). دقت کنید فایل‌های عمومی ضروری با این پسوندها را در `public/` سرو می‌کنید نه ریشه؛ قانون در ریشه اعمال می‌شود ولی در `public/.htaccess` هم قانون جدا دارد.
-- **بهتر از این الگو در پروژهٔ جدید**: اگر دسترسی دارید، DocumentRoot را مستقیماً روی `public/` بگذارید تا `app/`, `config/`, `storage/` اصلاً زیر وب‌روت نباشند. `.htaccess` لایهٔ دوم است.
+- Without `mod_rewrite`, `/public/index.php` is reachable directly (this is mentioned in the code comments).
+- The `FilesMatch` rule also blocks `json`, `md`, `dist`, and similar extensions (docs and build files should not leak). Make sure public files that need those extensions are served from `public/`, not the root; the rule applies at the root, while `public/.htaccess` has its own rule.
+- **A better approach for a new project**: if you have access, point DocumentRoot directly at `public/` so `app/`, `config/`, and `storage/` are not under the web root at all. `.htaccess` is a second layer.
 
 ## `public/.htaccess`
 
@@ -81,21 +81,21 @@ Options -Indexes
 </FilesMatch>
 ```
 
-- فایل‌های استاتیک مستقیم سرو می‌شوند، پس هدرهای امنیتی باید اینجا هم ست شوند.
-- HSTS با `env=HTTPS` فقط روی HTTPS.
-- نقطه‌فایل‌ها (`.env`, `.git`) رد می‌شوند.
+- Static files are served directly, so security headers must be set here too.
+- HSTS uses `env=HTTPS` so it applies only over HTTPS.
+- Dotfiles (`.env`, `.git`) are denied.
 
-## پوشه‌های خصوصی و `.htaccess` داخلی
+## Private folders and inner `.htaccess` files
 
-فایل‌های نمونه:
+Sample files:
 
-- `storage/private/.htaccess` و `storage/logs/.htaccess`: `Require all denied`
-- `storage/private/forms/.htaccess` و `storage/private/software/.htaccess`: `Require all denied` + `Deny from all` (سازگاری Apache 2.2/2.4)
-- `FileStorageService::move()` هنگام اولین آپلود `storage/private/.htaccess` را خودش می‌سازد (لایهٔ اضافی).
-- آپلودها با نام تصادفی `bin2hex(random_bytes(16)) . '.' . $extension` ذخیره و `chmod 0640` می‌شوند.
-- `public/uploads/` نباید محل نگهداری فایل‌های خصوصی باشد. اگر در پروژهٔ جدید آپلود عمومی در وب‌روت دارید، حتماً `.htaccess` با `Require all denied`، ممنوعیت اجرای PHP (`php_flag engine off` یا `RemoveHandler`) و نام تصادفی بگذارید — یا بهتر، فایل را بیرون وب‌روت نگه دارید و با کنترلر و هدرهای امن stream کنید.
+- `storage/private/.htaccess` and `storage/logs/.htaccess`: `Require all denied`
+- `storage/private/forms/.htaccess` and `storage/private/software/.htaccess`: `Require all denied` + `Deny from all` (Apache 2.2/2.4 compatibility)
+- `FileStorageService::move()` creates `storage/private/.htaccess` itself on the first upload (an extra layer).
+- Uploads are stored with a random name `bin2hex(random_bytes(16)) . '.' . $extension` and `chmod 0640`.
+- `public/uploads/` must not be used to store private files. If a new project must have public uploads under the web root, add a `.htaccess` with `Require all denied`, disable PHP execution (`php_flag engine off` or `RemoveHandler`), and use random names — or better, keep files outside the web root and stream them through a controller with secure headers.
 
-### استریم فایل خصوصی (`FileStorageService::stream`)
+### Streaming a private file (`FileStorageService::stream`)
 
 ```php
 $safeName = preg_replace('/[^\p{L}\p{N}._-]/u', '_', $downloadName) ?: 'file';
@@ -108,42 +108,42 @@ readfile($absolutePath);
 exit;
 ```
 
-`absolutePath()` هم `..` و `\` را حذف می‌کند و مسیر را به `storage/private` محدود می‌کند. کنترل دسترسی (مالک/کارمند/مدیر) باید **قبل** از stream و در کنترلر انجام شود.
+`absolutePath()` strips `..` and `\` and confines the path to `storage/private`. Access control (owner/staff/admin) must happen **before** streaming, in the controller.
 
-## noindex و robots
+## noindex and robots
 
-- `App\Services\SeoService::noindex()` در صفحه‌های خطای ۴۰۴/۵۰۰ استفاده می‌شود: `robots = noindex,nofollow`.
-- `SeoController::robots()` مسیرهای `/robots.txt`:
+- `App\Services\SeoService::noindex()` is used on 404/500 error pages: `robots = noindex,nofollow`.
+- `SeoController::robots()` handles `/robots.txt`:
   - `User-agent: *` / `Allow: /`
   - `Disallow: /dashboard`, `/operator`, `/admin`, `/install`, `/login`, `/register`, `/forgot-password`, `/reset-password`, `/verify-otp`, `/password/`, `/payment/`, `/v/`, `/logout`
   - `Sitemap: <absolute>/sitemap.xml`
-- `public/check.php`: هدر `X-Robots-Tag: noindex, nofollow` و `Cache-Control: no-store, private`.
-- برای پنل‌ها و صفحات خصوصی در پروژهٔ جدید متا `noindex,nofollow` یا هدر `X-Robots-Tag` را هم بگذارید؛ `robots.txt` مانع ایندکس‌شدن نمی‌شود، فقط مانع خزیدن است (و صفحات را ایندکس نمی‌کند اگر محتوا از جای دیگر لینک نشده باشد).
+- `public/check.php`: headers `X-Robots-Tag: noindex, nofollow` and `Cache-Control: no-store, private`.
+- For panels and private pages in a new project, also add the `noindex,nofollow` meta tag or the `X-Robots-Tag` header; `robots.txt` does not prevent indexing, it only prevents crawling (and pages are not indexed if nothing else links to them).
 
-## فایل تشخیصی `public/check.php`
+## Diagnostic file `public/check.php`
 
-- فقط می‌خواند (کانفیگ، دسترسی پوشه‌ها، اتصال دیتابیس، لاگ‌ها) و چیزی تغییر نمی‌دهد.
-- برای جلوگیری از دیدن مسیر سرور و نام دیتابیس از اینترنت: بعد از نصب فقط از localhost (`127.0.0.1`, `::1`, یا IP خالی) قابل خواندن است؛ در غیر این صورت `403`. قبل از نصب (نبود `installed.lock`) برای پشتیبانی از راه دور باز است.
-- در پروژهٔ جدید: بعد از رفع مشکل حتماً فایل را حذف کنید یا حتی بهتر اصلاً در بستهٔ تولیدی قرار ندهید.
+- It only reads (config, folder permissions, database connection, logs) and changes nothing.
+- To avoid exposing the server path and database name to the internet: after installation, it is readable only from localhost (`127.0.0.1`, `::1`, or an empty IP); otherwise `403`. Before installation (no `installed.lock`), it is open for remote support.
+- In a new project: after fixing the issue, remove the file for sure, or even better, do not include it in the production package at all.
 
-## فایل‌های حساس و مدیریت رازها
+## Sensitive files and secret management
 
-- `config/database.local.php` (اعتبارنامهٔ دیتابیس، تولیدشده توسط نصب‌کننده، `chmod 0640`)
-- `config/sms.local.php` (نام کاربری و کلید پیامک)
-- `storage/private/app.key` (کلید AES-256-GCM، `chmod 0600`)
+- `config/database.local.php` (database credentials, generated by the installer, `chmod 0640`)
+- `config/sms.local.php` (SMS username and key)
+- `storage/private/app.key` (AES-256-GCM key, `chmod 0600`)
 - `storage/private/installed.lock`
-- `storage/logs/*.log`، `storage/uploads/*`، `storage/cache/*`، `storage/private/documents/*`, `storage/private/videos/*`
+- `storage/logs/*.log`, `storage/uploads/*`, `storage/cache/*`, `storage/private/documents/*`, `storage/private/videos/*`
 - `.env`, `.dev.vars`, `vendor/`, `.tools/`, `node_modules/`
 
-همه در `.gitignore` هستند. هرگز رمز دیتابیس، رمز پنل پیامک، کلید، IP یا دامنهٔ شخصی را در کد، مستندات، اسکیل یا مخزن عمومی نگذارید. `Log` فیلدهای `password`, `password_confirmation`, `otp`, `token`, `_token`, `code_hash`, `national_id` را با `[redacted]` جایگزین می‌کند؛ هر فیلد حساس جدید را به `Log::REDACT` اضافه کنید.
+All are in `.gitignore`. Never put a database password, SMS panel password, key, personal IP, or domain in code, docs, the skill, or a public repository. `Log` replaces the fields `password`, `password_confirmation`, `otp`, `token`, `_token`, `code_hash`, and `national_id` with `[redacted]`; add any new sensitive field to `Log::REDACT`.
 
-## تونل، API و nmap (جمع‌بندی گفتگو)
+## Tunnel, API, and nmap (summary of the discussion)
 
-- **nmap پورت‌های باز را همیشه می‌بیند**. اگر سایت روی ۸۰/۴۴۳ عمومی است، بستن یا مخفی‌کردن آن یعنی از دسترس خارج شدن سایت. «خارج شدن از حالت nmap» برای یک سرویس وب عمومی ممکن نیست.
-- کاری که واقعاً کمک می‌کند:
-  1. **مخفی‌کردن سرور اصلی (origin)**: ترافیک از تونل/CDN (مثلاً Cloudflare Tunnel) بیاید تا IP و پورت واقعی سرور از بیرون دیده نشود. شرطش این است که فایروال سرور فقط اتصال تونل را بپذیرد وگرنه IP مستقیم تونل را دور می‌زند. این تصمیم زیرساختی و مستقل از کد است.
-  2. **بستن پورت‌های غیرضروری**: فقط ۴۴۳ (و ۸۰ برای ریدایرکت)؛ دیتابیس (۳۳۰۶) فقط روی `127.0.0.1`؛ پنل‌های دیتابیس و پورت‌های توسعه هرگز عمومی نباشند.
-  3. **پنهان‌کردن بنر سرور**: `ServerTokens Prod` و `ServerSignature Off` در Apache (کاهش fingerprint، نه مخفی‌شدن). این تنظیم در سرور در `httpd.conf`/`apache2.conf` اعمال می‌شود.
-  4. **محافظت روی خود API**: در کد نمونه همهٔ مسیرهای `/api/*` در `routes/api.php` داخل گروه با middleware `auth` هستند؛ throttle روی آپلودها؛ بررسی Origin؛ پاسخ یکسان برای «پیدا نشد» و «مالک نیست» تا وجود رکورد لو نرود.
-  5. **WAF/محدودیت نرخ لبه**: جلوی اسکن و فازینگ را می‌گیرد، ولی مسیرها را نامرئی نمی‌کند.
-- نتیجه: تونل IP/پورت سرور اصلی را پنهان می‌کند، ولی دامنه و مسیرهای API همیشه قابل کشف‌اند. امنیت واقعی از احراز هویت، مجوز مالکیت، throttle و به‌روز نگه داشتن وابستگی‌ها می‌آید.
+- **nmap always sees open ports**. If the site is publicly reachable on 80/443, closing or hiding those ports means taking the site offline. "Getting out of nmap's view" is not possible for a public web service.
+- What actually helps:
+  1. **Hide the origin server**: route traffic through a tunnel/CDN (such as Cloudflare Tunnel) so the server's real IP and port are not visible from outside. The condition is that the server firewall accepts only tunnel connections; otherwise the direct IP bypasses the tunnel. This is an infrastructure decision, independent of the code.
+  2. **Close unnecessary ports**: only 443 (and 80 for redirects); the database (3306) on `127.0.0.1` only; database panels and development ports must never be public.
+  3. **Hide the server banner**: `ServerTokens Prod` and `ServerSignature Off` in Apache (reduces fingerprinting, not hiding). This setting is applied on the server in `httpd.conf`/`apache2.conf`.
+  4. **Protect the API itself**: in the sample code, all `/api/*` routes in `routes/api.php` are in a group with `auth` middleware; throttle on uploads; Origin checks; the same response for "not found" and "not the owner" so record existence does not leak.
+  5. **Edge WAF/rate limiting**: stops scanning and fuzzing, but does not make paths invisible.
+- Bottom line: a tunnel hides the origin server's IP/port, but domains and API paths are always discoverable. Real security comes from authentication, ownership authorization, throttling, and keeping dependencies up to date.
