@@ -2,14 +2,17 @@
 
 # Star Web Security
 
-الگوی امنیتی وب عمومی که از یک پروژهٔ نمونه استخراج شده است: هدرهای امنیتی و CSP، گارد ضد اسکنر و سیل، محدودیت نرخ، IP واقعی پشت پروکسی، چرخش نشست، CSRF، آپلود امن، جلوگیری از IDOR، `.htaccess` و noindex.
+A practical web security skill for AI coding agents and developers. It walks through the security layers that matter on a real PHP web application: security headers and CSP, a scanner and request-flood guard, rate limiting, real client IP behind proxies, session rotation, single-session tokens, CSRF protection, secure uploads, IDOR checks, `.htaccess` hardening, and `noindex`.
 
-## ساختار
+Each layer ships as a reference file with concrete code patterns, configuration snippets, and test steps. The examples come from a PHP 8.1 / Apache / MySQL application, and the class names and paths are meant to be adapted to your project.
+
+## What is inside
 
 ```
-skills/star-web-security/
-├── SKILL.md                    # ورودی اصلی اسکیل (frontmatter + نقشهٔ لایه‌ها + ترتیب پیاده‌سازی)
-├── README.md                   # همین فایل
+.
+├── SKILL.md                    # entry point: skill frontmatter, layer map, implementation order
+├── README.md
+├── banner.jpg
 └── references/
     ├── 01-headers-and-csp.md
     ├── 02-request-guard-and-throttle.md
@@ -23,15 +26,25 @@ skills/star-web-security/
     └── 10-lessons.md
 ```
 
-## استفاده در GitHub / پروژه‌های دیگر
+## Install
 
-1. کل پوشهٔ `skills/star-web-security/` را در مخزن یا پوشهٔ اسکیل‌های خود کپی کنید.
-2. اگر ابزار شما اسکیل را از پوشهٔ `skills/` می‌خواند، همین ساختار کافی است: `SKILL.md` با frontmatter `name: star-web-security` و `description`.
-3. برای استفاده در یک پروژهٔ جدید، از `SKILL.md` شروع کنید و بخش‌های لازم را از `references/` بردارید. کدها نمونهٔ قابل تطبیق‌اند؛ نام کلاس‌ها و مسیرها را با ساختار پروژهٔ مقصد هماهنگ کنید.
-4. قبل از استقرار، `references/09-checklist.md` را اجرا کنید.
+1. Copy this repository into your project's skills folder, for example `skills/star-web-security/`.
+2. Keep `SKILL.md` at the folder root. Its frontmatter has `name: star-web-security` and a `description` that tells the agent when to use it.
+3. In a new project, start with `SKILL.md`, then open only the reference files for the layers you need.
+4. Before deploying, run through `references/09-checklist.md`.
 
-## نکات مهم
+## Example prompts
 
-- این پوشه هیچ دادهٔ حساسی ندارد: بدون رمز دیتابیس، نام کاربری واقعی، رمز پیامک، کلید، دامنه یا IP شخصی. مقادیر نمونه‌اند (`example.com`, `<db-password>`, ...).
-- محتوای اسکیل توصیهٔ عمومی است، نه تضمین امنیت. هر پروژه باید مالکیت رکوردها، ورودی‌ها و وابستگی‌های خودش را جداگانه بازبینی کند.
-- موارد باز و محدودیت‌ها (مانند اسکریپت‌های inline باقی‌مانده و `REMOTE_ADDR` مستقیم در بعضی سرویس‌ها) در `references/10-lessons.md` آمده‌اند.
+- "Harden this PHP app using the star-web-security skill."
+- "Add security headers, a strict CSP, and rate limiting to my login and OTP endpoints."
+- "Review my uploads, CSRF protection, and IDOR checks against star-web-security."
+
+## Notes
+
+- No real secrets, domains, IPs, or credentials are included. Examples use placeholders such as `example.com` and `<db-password>`.
+- The content is general hardening guidance, not a guarantee of security. Review ownership checks, inputs, and dependencies for each project.
+- Known limitations and open items are recorded in `references/10-lessons.md`.
+
+## License
+
+MIT. See [LICENSE](LICENSE).
