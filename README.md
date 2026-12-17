@@ -35,3 +35,4 @@ skills/star-web-security/
 - This folder contains no sensitive data: no database password, real username, SMS password, key, domain, or personal IP. All values are samples (`example.com`, `<db-password>`, ...).
 - The skill content is general advice, not a security guarantee. Every project must review ownership, inputs, and dependencies on its own.
 - Open items and limitations (such as remaining inline scripts and direct `REMOTE_ADDR` use in some services) are listed in `references/10-lessons.md`.
+- Made by Matin Ebrahimi & Shayan Gholami
