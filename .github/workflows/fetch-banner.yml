@@ -1,0 +1,22 @@
+name: Add banner image
+on: push
+permissions:
+  contents: write
+jobs:
+  add-banner:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download banner
+        run: |
+          curl -fsSL -o banner.jpg "https://tmpfiles.org/dl/1797495880.e1aeef2e67aa8500/wxA4GbMryeq4/banner.jpg"
+          echo "7bd7c84cc3ba5912d9d34cd8eb720c87ce4ab9ec85c26425434736d412528064  banner.jpg" | sha256sum -c -
+      - name: Commit banner and remove workflow
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add banner.jpg
+          git rm -q .github/workflows/fetch-banner.yml
+          git commit -m "Add banner.jpg"
+          git push
