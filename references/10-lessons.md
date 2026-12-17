@@ -1,63 +1,63 @@
-# ۱۰. اشتباه‌ها، محدودیت‌ها و درس‌ها (از تاریخچهٔ یک پروژهٔ نمونه)
+# 10. Mistakes, limitations, and lessons (from the history of a sample project)
 
-## ۱) چرخش نشست و خروج ناگهانی کاربران
+## 1) Session rotation and sudden user logouts
 
-- **اشتباه**: چرخش شناسهٔ نشست هر ۱۵ دقیقه با `session_regenerate_id(true)` که رکورد قدیمی را فوراً حذف می‌کرد.
-- **نشانه**: کاربر دقیقهٔ ۱۵ از حساب بیرون می‌افتاد؛ چون پولینگ چت/تماس و بارگذاری صفحه موازی‌اند و درخواست‌های در جریان با شناسهٔ قدیمی به رکورد حذف‌شده می‌رسیدند و `use_strict_mode` کوکی خالی تازه می‌داد.
-- **رفع**: `rotate()` با `session_regenerate_id(false)` و نگه‌داشتن رکورد قبلی برای `rotation_grace_seconds` (۵ ثانیه) با `_retired` و اصلاح mtime برای GC؛ ورود همچنان `regenerate()` با حذف فوری.
-- **درس**: هر مکانیزم چرخش/ابطال نشست را با درخواست‌های همزمان تست کنید، نه فقط تک‌درخواست.
+- **Mistake**: rotating the session ID every 15 minutes with `session_regenerate_id(true)`, which deleted the old record immediately.
+- **Symptom**: users were logged out at the 15-minute mark, because chat/call polling and page loads run in parallel and in-flight requests with the old ID hit the deleted record, and `use_strict_mode` issued a fresh empty cookie.
+- **Fix**: `rotate()` uses `session_regenerate_id(false)` and keeps the previous record for `rotation_grace_seconds` (5 seconds) via `_retired` and an mtime update for GC; login still uses `regenerate()` with immediate deletion.
+- **Lesson**: test any session rotation/invalidation mechanism with concurrent requests, not just one request at a time.
 
-## ۲) محدودیت نرخ بر اساس IP مشترک
+## 2) Rate limiting based on a shared IP
 
-- **اشتباه**: throttle کاربران واردشده بر اساس IP و خواندن IP فقط از `REMOTE_ADDR`.
-- **نشانه**: با چند کاربر پشت یک NAT/شبکهٔ مشترک، پولینگ‌ها ۴۲۹ می‌گرفتند و همدیگر را قطع می‌کردند؛ پشت CDN همه یک IP دیده می‌شدند.
-- **رفع**: شناسهٔ کاربر واردشده `u:<id>`، تلاش ورود بر اساس حساب با هش، فقط ناشناس بر اساس IP؛ خواندن `X-Forwarded-For`/`X-Real-IP` فقط از `trusted_proxies` با CIDR و پیمایش زنجیره از راست به چپ.
-- **درس**: «یک کاربر = یک bucket» برای کاربران لاگین‌شده؛ سقف IP را برای محافظ spread بالا نگه دارید نه برای قفل اصلی. هرگز هدر پروکسی را بی‌قید نخوانید.
+- **Mistake**: throttling signed-in users by IP and reading the IP only from `REMOTE_ADDR`.
+- **Symptom**: with several users behind one NAT/shared network, polling hit 429 and users cut each other off; behind a CDN everyone looked like the same IP.
+- **Fix**: signed-in user key `u:<id>`, login attempts by account with a hash, only anonymous traffic by IP; read `X-Forwarded-For`/`X-Real-IP` only from `trusted_proxies` with CIDR and walk the chain right to left.
+- **Lesson**: "one user = one bucket" for signed-in users; keep the IP cap high as a spread guard, not the main lockout. Never read proxy headers blindly.
 
-## ۳) CSP و اسکریپت inline
+## 3) CSP and inline scripts
 
-- **اشتباه/خطر**: CSP با `script-src 'self'` اضافه شد در حالی که بعضی صفحات اسکریپت inline یا `onclick` داشتند؛ مرورگر آن‌ها را بی‌صدا بلاک کرد و فرم/تعامل خراب شد.
-- **رفع/قاعده**: اسکریپت‌ها در فایل‌های جدا (`app.js`, `validation.js`, `shield.js`, ...)؛ پس از هر تغییر CSP کنسول مرورگر را ببینید. اگر inline لازم است، nonce یا hash استفاده کنید و nonce را به CSP اضافه کنید.
-- **وضعیت فعلی**: در کد نمونه هنوز دو اسکریپت inline هست (یکی برای Analytics در قالب سرصفحه و یکی در یک صفحهٔ مدیریتی) که با CSP فعلی سازگار نیستند. قبل از تکیه بر CSP آن‌ها را منتقل یا nonce‌دار کنید.
-- **درس**: CSP را همراه با تمام صفحه‌ها و ابزارهای واقعی (Analytics، نشان اعتماد، ...) آزمایش کنید؛ دامنهٔ ابزارها را در `script-src`/`connect-src`/`img-src`/`frame-src` لحاظ کنید.
+- **Mistake/risk**: CSP with `script-src 'self'` was added while some pages still had inline scripts or `onclick`; the browser silently blocked them and forms/interactions broke.
+- **Fix/rule**: move scripts to separate files (`app.js`, `validation.js`, `shield.js`, ...); after every CSP change, check the browser console. If inline is required, use a nonce or hash and add the nonce to CSP.
+- **Current state**: the sample code still has two inline scripts (one for Analytics in the header template and one in an admin page) that are incompatible with the current CSP. Move them or add nonces before relying on CSP.
+- **Lesson**: test CSP together with all real pages and tools (Analytics, trust badges, ...); include the tool domains in `script-src`/`connect-src`/`img-src`/`frame-src`.
 
-## ۴) قفل صفحه با تشخیص DevTools (صفحهٔ «Escape بزنید»)
+## 4) Locking the page with DevTools detection (the "press Escape" page)
 
-- **اشتباه**: تشخیص باز بودن DevTools از اختلاف `outerWidth/innerWidth` و تار/قفل کردن کل صفحه.
-- **نشانه**: تغییر زوم مرورگر یا اندازهٔ پنجره در کاربر عادی هم تشخیص مثبت کاذب می‌داد و صفحه را تار و غیرقابل استفاده می‌کرد.
-- **تلاش اول**: کالیبراسیون خط پایه، آستانهٔ ۲۴۰ پیکسل، ری‌کالیبراسیون با تغییر `devicePixelRatio`، و آزادسازی با کلید Escape و پیام «... یا کلید Escape را بزنید».
-- **تصمیم نهایی**: حذف کامل قفل و تشخیص DevTools. در کد فعلی `shield.js` فقط بلوک راست‌کلیک/کپی/میان‌برها مانده است.
-- **درس**: هر «محافظت» سمت کلاینت که تجربهٔ کاربر عادی را خراب کند و قابل دور زدن باشد، هزینه‌اش از سودش بیشتر است. تصمیم را در مستندات ثبت کنید تا دوباره تکرار نشود.
+- **Mistake**: detecting open DevTools from the `outerWidth/innerWidth` difference and blurring/locking the whole page.
+- **Symptom**: browser zoom or window size changes caused false positives for normal users too and made the page blurred and unusable.
+- **First attempt**: baseline calibration, a 240-pixel threshold, recalibration on `devicePixelRatio` changes, and releasing with the Escape key with the message "... or press the Escape key".
+- **Final decision**: remove the lock and DevTools detection completely. The current `shield.js` only keeps the right-click/copy/shortcut block.
+- **Lesson**: any client-side "protection" that ruins the normal user's experience and can be bypassed costs more than it is worth. Record the decision in the docs so it is not repeated.
 
-## ۵) گارد و اسکنرهای آنلاین
+## 5) The guard and online scanners
 
-- **نیاز**: ابزارهای آنلاین بررسی امنیت هدر و اسکن سایت‌ها درخواست‌های مکرر می‌فرستند و اسکنرها مسیرهای بی‌ربط را امتحان می‌کنند.
-- **راه‌حل**: بلاک فوری UA اسکنرهای شناخته‌شده + شمارش probe (مسیر/query/UA خالی/کتابخانه‌های HTTP) + سیل‌سنجی با upsert اتمی و بلاک موقت در `request_guard`؛ پاسخ ۴۰۳ خالی. `blocked_cidrs` برای محدوده‌های مزاحم.
-- **محدودیت**: UA قابل جعل است؛ مهاجم حرفه‌ای با UA مرورگر واقعی فقط با شمارش probe/سیل گرفته می‌شود (و آن هم با تغییر IP دور می‌زند). گارد جای احراز هویت و مجوز نیست.
-- **درس**: لیست اسکنر را می‌توان گسترش داد ولی ابزار تست خودی (Lighthouse در CI، curl) را در محیط توسعه با `SECURITY_GUARD=0` یا IP مستثنی در نظر بگیرید. گارد نباید هرگز سایت را با خطای ۵۰۰ از کار بیندازد (fail-open فقط وقتی دیتابیس/جدول نیست، با لاگ).
+- **Need**: online header-checking and site-scanning tools send repeated requests, and scanners try unrelated paths.
+- **Solution**: immediately block known scanner UAs + count probes (path/query/empty UA/HTTP libraries) + flood detection with an atomic upsert and a temporary block in `request_guard`; empty 403 response. `blocked_cidrs` for noisy ranges.
+- **Limitation**: UA can be spoofed; a skilled attacker with a real browser UA is only caught by probe/flood counting (and can still evade by changing IP). The guard is not a replacement for authentication and authorization.
+- **Lesson**: the scanner list can be extended, but exclude your own test tools (Lighthouse in CI, curl) in development with `SECURITY_GUARD=0` or an exempt IP. The guard must never take the site down with a 500 error (fail-open only when the database/table is missing, with a log entry).
 
-## ۶) تونل، nmap و API
+## 6) Tunnel, nmap, and API
 
-- **تصور غلط**: «تونل باعث می‌شود سایت از nmap مخفی شود».
-- **واقعیت**: پورت عمومی و دامنه همیشه دیده می‌شوند. تونل فقط IP/پورت سرور اصلی (origin) را پنهان می‌کند و آن هم فقط با فایروال درست (بستن دسترسی مستقیم به سرور) مؤثر است. دیتابیس باید فقط روی `127.0.0.1` گوش دهد. API باید احراز هویت، مجوز مالکیت، throttle و پاسخ یکنواخت خطا داشته باشد. `ServerTokens Prod` و `ServerSignature Off` فقط fingerprint را کم می‌کنند.
-- **درس**: پنهان‌شدن از اسکنر هدف درستی نیست؛ هدف این است که «چه چیزی از بیرون در دسترس است و چه محافظتی دارد».
+- **Misconception**: "a tunnel hides the site from nmap".
+- **Reality**: the public port and domain are always visible. A tunnel only hides the origin server's IP/port, and even that works only with a correct firewall (blocking direct access to the server). The database must listen only on `127.0.0.1`. The API needs authentication, ownership authorization, throttling, and uniform error responses. `ServerTokens Prod` and `ServerSignature Off` only reduce fingerprinting.
+- **Lesson**: hiding from scanners is not the right goal; the goal is "what is reachable from outside and what protection it has".
 
-## ۷) اطلاعات حساس در فایل‌های قابل وب
+## 7) Sensitive information in web-accessible files
 
-- **خطر**: `config/database.local.php`، `config/sms.local.php`، `storage/private/app.key`، لاگ‌ها، `installed.lock` و فایل‌های `zip/json/md` در ریشهٔ پروژه.
-- **راه‌حل**: نگهداری خارج از `public`، `.htaccess` چندلایه (ریشه، `public`، `storage/private`، `storage/logs`، زیرپوشه‌های `forms`/`software`)، `FilesMatch` برای پسوندهای حساس، `Options -Indexes`، `.gitignore` برای فایل‌های محلی و رازها، `chmod 0640/0600`، حذف `check.php` بعد از نصب، و لاگ با redact.
-- **درس**: حتی اگر فایل PHP باشد، اگر Apache/PHP روی سرور درست پیکربندی نشده باشد می‌تواند به‌صورت متن سرو شود. بهترین کار جدا کردن DocumentRoot از کد است؛ `.htaccess` لایهٔ دوم است.
+- **Risk**: `config/database.local.php`, `config/sms.local.php`, `storage/private/app.key`, logs, `installed.lock`, and `zip/json/md` files in the project root.
+- **Solution**: keep them outside `public`, layered `.htaccess` (root, `public`, `storage/private`, `storage/logs`, the `forms`/`software` subfolders), `FilesMatch` for sensitive extensions, `Options -Indexes`, `.gitignore` for local files and secrets, `chmod 0640/0600`, removing `check.php` after setup, and redacting logs.
+- **Lesson**: even if a file is PHP, a misconfigured Apache/PHP server can serve it as text. The best approach is separating DocumentRoot from the code; `.htaccess` is a second layer.
 
-## ۸) نصب‌کننده
+## 8) Installer
 
-- **خطر**: نصب مجدد روی دیتابیس موجود یا brute-force روی `/install`.
-- **راه‌حل**: قفل `storage/private/installed.lock`، بررسی وجود کاربر در دیتابیس، محدودیت ۸ تلاش/۱۰ دقیقه برای هر IP با فایل در `storage/private`، نام دیتابیس با regex، نوشتن اعتبارنامه با دسترسی محدود، هدایت همهٔ مسیرها به `/install` تا نصب.
-- **یادآوری**: `installed.lock` را در بستهٔ توزیع/مخزن عمومی نگذارید.
+- **Risk**: reinstalling over an existing database or brute-forcing `/install`.
+- **Solution**: the `storage/private/installed.lock` lock, checking whether users already exist in the database, a limit of 8 attempts/10 minutes per IP with a file in `storage/private`, database name regex validation, writing credentials with restricted permissions, and redirecting all routes to `/install` until installed.
+- **Reminder**: do not ship `installed.lock` in the distribution package or public repository.
 
-## ۹) موارد باز برای بازبینی در پروژهٔ جدید
+## 9) Open items to review in a new project
 
-- استفادهٔ مستقیم از `$_SERVER['REMOTE_ADDR']` در بعضی سرویس‌ها به جای `$request->ip()` (پشت پروکسی).
-- اسکریپت‌های inline باقی‌مانده در دو قالب که با CSP فعلی ناسازگارند.
-- کلیدهای `headers.*` و `throttle.*` در `config/security.php` که در کد فعلی استفاده نمی‌شوند.
-- آپلودهای مدیریتی (فرم‌های قابل دانلود و بستهٔ نصب) که باید از نظر نوع واقعی فایل و محل ذخیره بازبینی شوند.
-- بازبینی مالکیت هر مسیر جدید `{id}`؛ الگو را از کنترلرهای موجود کپی کنید.
+- Direct use of `$_SERVER['REMOTE_ADDR']` in some services instead of `$request->ip()` (behind a proxy).
+- The two remaining inline scripts in templates that are incompatible with the current CSP.
+- The `headers.*` and `throttle.*` keys in `config/security.php` that are unused in the current code.
+- Admin uploads (downloadable forms and install packages) that must be reviewed for real file type and storage location.
+- Ownership review for every new `{id}` route; copy the pattern from existing controllers.
