@@ -1,8 +1,8 @@
-# ۲. گارد ضد اسکنر و سیل درخواست + محدودیت نرخ
+# 2. Scanner and request-flood guard + rate limiting
 
-## گارد سراسری: `App\Services\RequestGuardService`
+## Global guard: `App\Services\RequestGuardService`
 
-محل فراخوانی: `core/Application.php::run()` **قبل از** `guardInstallation()` و `router->dispatch()`:
+Call site: `core/Application.php::run()` **before** `guardInstallation()` and `router->dispatch()`:
 
 ```php
 $request = Request::capture();
@@ -14,25 +14,25 @@ try {
 } catch (...) { ... }
 ```
 
-### چه چیزی را می‌گیرد
+### What it catches
 
-1. **کاربر واردشده را رد نمی‌کند**: اگر `Auth::id() > 0` باشد گارد برمی‌گردد (ترافیک او با throttle مسیرها محدود است و چند نفر پشت یک NAT نباید هم را بلاک کنند).
-2. **بلاک فعال**: اگر `request_guard.blocked_until > now` باشد همان ۴۰۳.
-3. **`blocked_cidrs`**: IP یا محدودهٔ CIDR که صریحاً رد می‌شود (مثلاً محدودهٔ سرورهایی که مدام اسکن می‌کنند).
-4. **`scanner_agents`**: اگر User-Agent شامل یکی از رشته‌ها باشد (حساس به حروف کوچک) بلاک فوری با ۴۰۳ خالی. لیست شامل ابزار اسکن و چکر هدر/SSL و مرورگرهای headless است: `sqlmap`, `nikto`, `nmap`, `masscan`, `securityheaders`, `urlscan`, `virustotal`, `lighthouse`, `pagespeed`, `wpscan`, `nuclei`, `burpsuite`, `headlesschrome`, `puppeteer`, `playwright`, `selenium` و ... (لیست کامل در `config/security.php`).
-5. **تشخیص probe** (`isProbe`):
-   - مسیر با `path_patterns`: dotfileها (به جز `/.well-known/`)، `wp-admin`، `phpmyadmin`، `vendor`، `composer.json`، مسیرهای داخلی `app|core|config|routes|resources|storage|database|bootstrap`، `server-status`، `backup`، پسوندهای `bak|old|sql|zip|log|env|key|lock` و ...
-   - query با `query_patterns` روی URI که **دو بار** `rawurldecode` شده: `union select`, `../`, `/etc/passwd`, `php://`, `eval(`, `<script`, `;curl ` و ...
-   - User-Agent خالی.
-   - `automation_agents` (python-requests، curl/ و ...): فوری بلاک نمی‌شوند، فقط یک probe حساب می‌شوند.
-6. **شمارش اتمیک در `request_guard`** با یک `INSERT ... ON DUPLICATE KEY UPDATE` برای دو پنجره: سیل (پیش‌فرض ۶۰ ثانیه، حداکثر ۲۴۰ درخواست) و probe (پیش‌فرض ۱۰ دقیقه، حداکثر ۴).
-   - probe ≥ `max_scan_hits` (۴) → بلاک `scan_block_minutes` (۲۴۰ دقیقه).
-   - requests > `max_requests` (۲۴۰) → بلاک `flood_block_minutes` (۶۰ دقیقه).
-   - بلاک اسکنر/محدوده: `scanner_block_minutes` (۱۴۴۰ دقیقه = ۱ روز).
-7. **پاکسازی**: با احتمال ۱ از ۲۰۰ ردیف‌های قدیمی‌تر از ۲۴ ساعت حذف می‌شوند.
-8. **هرگز سایت را نمی‌شکند**: اگر جدول نبود (نصب قدیمی) با `CREATE TABLE IF NOT EXISTS` می‌سازد؛ اگر دیتابیس آماده نبود `Log::warning('guard.unavailable')` و عبور می‌کند.
+1. **It does not block signed-in users**: if `Auth::id() > 0`, the guard returns (their traffic is limited by route throttles, and several users behind one NAT should not block each other).
+2. **Active block**: if `request_guard.blocked_until > now`, it returns the same 403.
+3. **`blocked_cidrs`**: an IP or CIDR range that is explicitly rejected (for example, ranges of servers that keep scanning).
+4. **`scanner_agents`**: if the User-Agent contains one of the strings (case-insensitive), block immediately with an empty 403. The list covers scanning tools, header/SSL checkers, and headless browsers: `sqlmap`, `nikto`, `nmap`, `masscan`, `securityheaders`, `urlscan`, `virustotal`, `lighthouse`, `pagespeed`, `wpscan`, `nuclei`, `burpsuite`, `headlesschrome`, `puppeteer`, `playwright`, `selenium`, and more (full list in `config/security.php`).
+5. **Probe detection** (`isProbe`):
+   - Path matching `path_patterns`: dotfiles (except `/.well-known/`), `wp-admin`, `phpmyadmin`, `vendor`, `composer.json`, internal paths `app|core|config|routes|resources|storage|database|bootstrap`, `server-status`, `backup`, extensions `bak|old|sql|zip|log|env|key|lock`, and more.
+   - Query matching `query_patterns` on the URI that has been `rawurldecode`d **twice**: `union select`, `../`, `/etc/passwd`, `php://`, `eval(`, `<script`, `;curl `, and more.
+   - Empty User-Agent.
+   - `automation_agents` (python-requests, curl/, ...): not blocked immediately, only counted as a probe.
+6. **Atomic counter in `request_guard`** with a single `INSERT ... ON DUPLICATE KEY UPDATE` for two windows: flood (default 60 seconds, max 240 requests) and probe (default 10 minutes, max 4).
+   - probe ≥ `max_scan_hits` (4) → block for `scan_block_minutes` (240 minutes).
+   - requests > `max_requests` (240) → block for `flood_block_minutes` (60 minutes).
+   - scanner/range block: `scanner_block_minutes` (1440 minutes = 1 day).
+7. **Cleanup**: with probability 1 in 200, rows older than 24 hours are deleted.
+8. **Never breaks the site**: if the table is missing (older install), it creates it with `CREATE TABLE IF NOT EXISTS`; if the database is not ready, it logs `Log::warning('guard.unavailable')` and continues.
 
-### پاسخ رد
+### Rejection response
 
 ```php
 http_response_code(403);
@@ -43,11 +43,11 @@ echo 'Forbidden';
 exit;
 ```
 
-بدون قالب سایت، بدون لینک و بدون توضیح — اسکنر چیزی برای کار کردن نمی‌گیرد. بلاک شدن در `Log::security('guard.blocked', ...)` ثبت می‌شود.
+No site template, no links, no explanation — the scanner gets nothing to work with. Blocks are recorded in `Log::security('guard.blocked', ...)`.
 
-### جدول `request_guard`
+### `request_guard` table
 
-در `database/migrations/009_request_guard.sql` و همچنین در ثابت `CREATE_TABLE` داخل سرویس:
+In `database/migrations/009_request_guard.sql` and also in the `CREATE_TABLE` constant inside the service:
 
 ```sql
 CREATE TABLE IF NOT EXISTS request_guard (
@@ -65,22 +65,22 @@ CREATE TABLE IF NOT EXISTS request_guard (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 ```
 
-### نکات پیاده‌سازی برای پروژهٔ جدید
+### Implementation notes for a new project
 
-- اعتبارسنجی CIDR دو نسخه‌ای است (IPv4/IPv6 با `inet_pton`)؛ اگر کد را کپی می‌کنید `inBlockedRange()` را دست‌نخورده بردارید.
-- `scanner_agents` ممکن است ابزار مشروع (مانند Lighthouse در CI خودتان یا curl تست‌های داخلی) را هم بلاک کند. برای تست‌ها یا IP داخلی از `blocked_cidrs` معکوس استفاده کنید یا در محیط توسعه `SECURITY_GUARD=0` بگذارید. در کد نمونه کاربر واردشده رد نمی‌شود ولی اسکنر معمولاً ناشناس است.
-- گارد را بعد از `Session::start()` و `securityHeaders()` صدا بزنید تا پاسخ ۴۰۳ هدرهای امنیتی را هم داشته باشد (اگر `Application::boot()` هدرها را ست کرده باشد).
-- اگر پروژه‌تان Redis دارد می‌توانید شمارنده را به Redis منتقل کنید؛ در کد نمونه بدون زیرساخت اضافه با جدول MySQL این کار انجام شده است.
+- CIDR validation covers both IP versions (IPv4/IPv6 with `inet_pton`); if you copy the code, keep `inBlockedRange()` intact.
+- `scanner_agents` may also block legitimate tools (such as Lighthouse in your own CI or internal curl tests). For tests or internal IPs, use an inverse approach with `blocked_cidrs`, or set `SECURITY_GUARD=0` in development. In the sample code, signed-in users are not blocked, but scanners are usually anonymous.
+- Call the guard after `Session::start()` and `securityHeaders()` so the 403 response includes security headers too (if `Application::boot()` has set them).
+- If your project has Redis, you can move the counter there; the sample code uses a MySQL table with no extra infrastructure.
 
-## محدودیت نرخ مسیرها: `App\Middleware\ThrottleMiddleware`
+## Route rate limiting: `App\Middleware\ThrottleMiddleware`
 
-در `core/Router.php` به‌صورت middleware با نام `throttle:max,decayMinutes` ثبت شده است:
+Registered in `core/Router.php` as middleware named `throttle:max,decayMinutes`:
 
 ```php
 $router->post('/login', [AuthController::class, 'login'], ['guest', 'throttle:15,5']);
 ```
 
-### شناسهٔ شمارش (`identifier`)
+### Counting key (`identifier`)
 
 ```php
 $userId = Auth::id();
@@ -95,11 +95,11 @@ if ($request->isPost() && in_array($request->path(), ['/login', '/login/otp'], t
 return 'ip:' . $request->ip();
 ```
 
-- کاربر واردشده بر اساس **حساب** شمرده می‌شود، نه IP؛ چند کاربر پشت یک IP مشترک یا NAT هم را قطع نمی‌کنند (این باگ در کد نمونه رفع شد).
-- تلاش ورود بر اساس حساب (هش SHA-256 نام کاربری/شماره) شمرده می‌شود.
-- فقط ترافیک ناشناس بر اساس IP واقعی شمرده می‌شود.
+- A signed-in user is counted by **account**, not IP; multiple users behind one shared IP or NAT do not cut each other off (this bug was fixed in the sample code).
+- Login attempts are counted by account (SHA-256 hash of the username/number).
+- Only anonymous traffic is counted by real IP.
 
-### شمارش اتمی
+### Atomic counting
 
 ```sql
 INSERT INTO throttle (bucket, identifier, hits, expires_at)
@@ -109,40 +109,40 @@ ON DUPLICATE KEY UPDATE
    expires_at = IF(expires_at <= :now_window, :expires_next, expires_at)
 ```
 
-سپس `hits > maxAttempts` → `throw new HttpException(429)` (پیام فارسی در `core/HttpException.php`). bucket = `'route:' . $request->path()`.
+Then `hits > maxAttempts` → `throw new HttpException(429)` (Persian message in `core/HttpException.php`). bucket = `'route:' . $request->path()`.
 
-جدول `throttle` در `database/migrations/001_initial_schema.sql` با کلید یکتای `(bucket, identifier)` تعریف شده است.
+The `throttle` table is defined in `database/migrations/001_initial_schema.sql` with the unique key `(bucket, identifier)`.
 
-### نمونه‌های نرخ در مسیرهای کد نمونه
+### Rate examples from the sample routes
 
-- ورود `15,5`؛ درخواست کد پیامکی ورود `6,10`؛ ثبت‌نام `10,60`؛ تأیید کد `15,5`؛ ارسال مجدد کد `6,10`.
-- آپلود فایل `30,10`؛ آپلود ویدیو `15,10`؛ ارسال فرم `10,10`.
-- پولینگ چت/تماس `180,10` تا `240,10`؛ ارسال پیام `30,1`.
-- تماس با ما `5,10`؛ پیگیری عمومی `60,10`.
+- Login `15,5`; login SMS code request `6,10`; registration `10,60`; code verification `15,5`; code resend `6,10`.
+- File upload `30,10`; video upload `15,10`; form submit `10,10`.
+- Chat/call polling `180,10` to `240,10`; message send `30,1`.
+- Contact us `5,10`; public tracking `60,10`.
 
-## محدودیت ورود و OTP
+## Login and OTP limits
 
-### قفل ورود (`AuthController::assertNotLockedOut` + `config/security.php`)
+### Login lock (`AuthController::assertNotLockedOut` + `config/security.php`)
 
-- `login.max_attempts = 5` تلاش ناموفق **برای هر حساب** در `login_attempts` با کلید `phone` (نام کاربری).
-- `login.ip_max_attempts = 50` برای هر IP به‌عنوان محافظ spread؛ عمداً خیلی بالاتر از حساب تا کاربران پشت یک IP قفل نشوند.
-- `login.lockout_minutes = 15`؛ پاسخ `HttpException(429)`.
-- در لاگ امنیتی، شناسه فقط با ماسک (`mb_substr($key,0,4).'****'`) ثبت می‌شود.
+- `login.max_attempts = 5` failed attempts **per account** in `login_attempts`, keyed by `phone` (the username).
+- `login.ip_max_attempts = 50` per IP as a spread guard; deliberately much higher than the account limit so users behind one IP are not locked out.
+- `login.lockout_minutes = 15`; response `HttpException(429)`.
+- In the security log, the identifier is stored masked only (`mb_substr($key,0,4).'****'`).
 
-### سیاست OTP (`App\Services\OtpService`)
+### OTP policy (`App\Services\OtpService`)
 
-- ذخیرهٔ کد فقط به‌صورت هش (`password_hash`)؛ طول ۶ رقم با `random_int`، اعتبار پیش‌فرض ۳ دقیقه، حداکثر ۵ تلاش، فاصلهٔ ارسال مجدد ۱۲۰ ثانیه.
-- پنجرهٔ ۲۴ ساعته برای هر حساب: درخواست ۱..۳ مجاز، بعد از سومی ۱۵ دقیقه صبر، چهارمی پس از صبر، پنجمی → حساب `blocked` می‌شود، نشست‌ها باطل و شمارندهٔ `otp_block_count` زیاد می‌شود.
-- برای شماره‌ای که هنوز حساب ندارد (ثبت‌نام)، شمارندهٔ مستقل از کدهای ارسال‌شده: ۴ ارسال و سپس قفل تا خروج از پنجرهٔ ۲۴ ساعته.
-- `otp.dev_show_code = false` در تولید؛ کد فقط در محیط توسعه روی صفحه نمایش داده می‌شود (`is_dev()`).
+- The code is stored only as a hash (`password_hash`); 6 digits with `random_int`, default validity 3 minutes, max 5 attempts, resend interval 120 seconds.
+- 24-hour window per account: requests 1..3 are allowed, after the third wait 15 minutes, the fourth after the wait, the fifth → the account becomes `blocked`, sessions are invalidated, and the `otp_block_count` counter is incremented.
+- For a number that does not have an account yet (registration), a separate counter for sent codes: 4 sends and then locked until the 24-hour window ends.
+- `otp.dev_show_code = false` in production; the code is shown on the page only in the development environment (`is_dev()`).
 
-## نصب‌کننده
+## Installer
 
 `App\Controllers\InstallController`:
 
-- تا وقتی `storage/private/installed.lock` نباشد، `guardInstallation()` در `Application.php` همهٔ مسیرها را به `/install` می‌فرستد (به جز `/install` و `/assets/`).
-- بعد از نصب، `index()` و `run()` به `/login` ریدایرکت می‌کنند.
-- اگر دیتابیس مقصد از قبل کاربر داشته باشد (`SELECT COUNT(*) FROM users` > 0) نصب مجدد رد و `Log::security('install.blocked_existing_users')` ثبت می‌شود (حتی اگر قفل پاک شده باشد).
-- محدودیت بدون دیتابیس: حداکثر ۸ تلاش در ۱۰ دقیقه برای هر IP، ذخیره در `storage/private/install-attempts-<ip>.json` با `LOCK_EX` و `chmod 0640`؛ پاسخ ۴۲۹.
-- اعتبارنامه‌های دیتابیس در `config/database.local.php` با `chmod 0640` نوشته می‌شوند (و در `.gitignore` هستند).
-- نام دیتابیس فقط `[a-zA-Z0-9_]+`؛ رمز مدیر با `password_hash`.
+- Until `storage/private/installed.lock` exists, `guardInstallation()` in `Application.php` sends all routes to `/install` (except `/install` and `/assets/`).
+- After installation, `index()` and `run()` redirect to `/login`.
+- If the target database already has users (`SELECT COUNT(*) FROM users` > 0), reinstallation is rejected and `Log::security('install.blocked_existing_users')` is recorded (even if the lock file was deleted).
+- Limit without a database: max 8 attempts in 10 minutes per IP, stored in `storage/private/install-attempts-<ip>.json` with `LOCK_EX` and `chmod 0640`; response 429.
+- Database credentials are written to `config/database.local.php` with `chmod 0640` (and are in `.gitignore`).
+- The database name is `[a-zA-Z0-9_]+` only; the admin password uses `password_hash`.

@@ -2,17 +2,14 @@
 
 # Star Web Security
 
-A practical web security skill for AI coding agents and developers. It walks through the security layers that matter on a real PHP web application: security headers and CSP, a scanner and request-flood guard, rate limiting, real client IP behind proxies, session rotation, single-session tokens, CSRF protection, secure uploads, IDOR checks, `.htaccess` hardening, and `noindex`.
+A general web security pattern extracted from a sample project: security headers and CSP, a scanner and flood guard, rate limiting, real client IP behind a proxy, session rotation, CSRF, secure uploads, IDOR prevention, `.htaccess`, and noindex.
 
-Each layer ships as a reference file with concrete code patterns, configuration snippets, and test steps. The examples come from a PHP 8.1 / Apache / MySQL application, and the class names and paths are meant to be adapted to your project.
-
-## What is inside
+## Structure
 
 ```
-.
-├── SKILL.md                    # entry point: skill frontmatter, layer map, implementation order
-├── README.md
-├── banner.jpg
+skills/star-web-security/
+├── SKILL.md                    # main skill entry point (frontmatter + layer map + implementation order)
+├── README.md                   # this file
 └── references/
     ├── 01-headers-and-csp.md
     ├── 02-request-guard-and-throttle.md
@@ -26,25 +23,15 @@ Each layer ships as a reference file with concrete code patterns, configuration 
     └── 10-lessons.md
 ```
 
-## Install
+## Using this in GitHub / other projects
 
-1. Copy this repository into your project's skills folder, for example `skills/star-web-security/`.
-2. Keep `SKILL.md` at the folder root. Its frontmatter has `name: star-web-security` and a `description` that tells the agent when to use it.
-3. In a new project, start with `SKILL.md`, then open only the reference files for the layers you need.
-4. Before deploying, run through `references/09-checklist.md`.
+1. Copy the whole `skills/star-web-security/` folder into your repository or skills folder.
+2. If your tool reads skills from a `skills/` folder, this structure works as-is: `SKILL.md` with frontmatter `name: star-web-security` and `description`.
+3. For a new project, start with `SKILL.md` and take the sections you need from `references/`. The code is an adaptable sample; align class names and paths with the target project's structure.
+4. Before deployment, run `references/09-checklist.md`.
 
-## Example prompts
+## Important notes
 
-- "Harden this PHP app using the star-web-security skill."
-- "Add security headers, a strict CSP, and rate limiting to my login and OTP endpoints."
-- "Review my uploads, CSRF protection, and IDOR checks against star-web-security."
-
-## Notes
-
-- No real secrets, domains, IPs, or credentials are included. Examples use placeholders such as `example.com` and `<db-password>`.
-- The content is general hardening guidance, not a guarantee of security. Review ownership checks, inputs, and dependencies for each project.
-- Known limitations and open items are recorded in `references/10-lessons.md`.
-
-## License
-
-MIT. See [LICENSE](LICENSE).
+- This folder contains no sensitive data: no database password, real username, SMS password, key, domain, or personal IP. All values are samples (`example.com`, `<db-password>`, ...).
+- The skill content is general advice, not a security guarantee. Every project must review ownership, inputs, and dependencies on its own.
+- Open items and limitations (such as remaining inline scripts and direct `REMOTE_ADDR` use in some services) are listed in `references/10-lessons.md`.
